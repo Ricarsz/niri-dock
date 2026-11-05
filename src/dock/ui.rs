@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::log_debug;
 use gtk::prelude::*;
@@ -39,6 +39,8 @@ pub(crate) struct Ui {
     pub(crate) popovers: RefCell<Vec<gtk::Popover>>,
     /// 指针离开菜单后延时收起菜单的定时器
     pub(crate) menu_src: RefCell<Option<glib::SourceId>>,
+    /// 点击启动后、窗口还没出现时的乐观圆点：pin → 过期时刻
+    pub(crate) pending: RefCell<HashMap<String, Instant>>,
 }
 
 impl Ui {
@@ -65,14 +67,44 @@ impl Ui {
     }
 
     pub(crate) fn refresh_dots(&self) {
+        let now = Instant::now();
+        {
+            let mut pending = self.pending.borrow_mut();
+            let before = pending.len();
+            pending.retain(|_, until| *until > now);
+            if pending.len() < before {
+                log_debug!(
+                    "dock",
+                    "等待窗口超时，撤回 {} 个圆点",
+                    before - pending.len()
+                );
+            }
+        }
+        let pending = self.pending.borrow();
         for item in self.items.borrow().iter() {
             let running = self.window_for(&item.entry).is_some();
-            if running {
+            let waiting = dot_state(running, pending.get(&item.entry.id).copied(), now);
+            if waiting {
                 item.dot.remove_css_class("hidden");
             } else {
                 item.dot.add_css_class("hidden");
             }
         }
+    }
+
+    /// 点击启动后立刻点亮运行圆点，窗口出现之后再交回真实状态。
+    /// 等 8 秒还没等到窗口就撤回，避免启动失败时圆点一直亮着。
+    pub(crate) fn expect_window(self: &Rc<Self>, pin: &str) {
+        const WAIT: Duration = Duration::from_secs(8);
+        log_debug!("dock", "等待窗口出现，先点亮圆点：{}", pin);
+        self.pending
+            .borrow_mut()
+            .insert(pin.to_string(), Instant::now() + WAIT);
+        self.refresh_dots();
+        let this = self.clone();
+        glib::timeout_add_local_once(WAIT + Duration::from_millis(200), move || {
+            this.refresh_dots();
+        });
     }
 
     /// 关闭所有右键菜单（切换/隐藏 dock 时用）
@@ -241,5 +273,31 @@ impl Ui {
                 }
             });
         }
+    }
+}
+
+/// 圆点是否可见：真的在跑，或者点击后还在等窗口出现。
+fn dot_state(has_window: bool, pending_until: Option<Instant>, now: Instant) -> bool {
+    has_window || pending_until.is_some_and(|until| until > now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dot_state;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_running_window_always_shows_the_dot() {
+        let now = Instant::now();
+        assert!(dot_state(true, None, now));
+        assert!(dot_state(true, Some(now - Duration::from_secs(1)), now));
+    }
+
+    #[test]
+    fn a_click_waits_for_the_window_but_not_forever() {
+        let now = Instant::now();
+        assert!(dot_state(false, Some(now + Duration::from_secs(3)), now));
+        assert!(!dot_state(false, Some(now), now));
+        assert!(!dot_state(false, None, now));
     }
 }

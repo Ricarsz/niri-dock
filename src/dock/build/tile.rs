@@ -134,12 +134,16 @@ pub(super) fn build(
                 Action::Launch => {
                     spawn_exec(&e.exec);
                     u.bounce(i);
+                    // 应用冷启动要一会儿才有窗口，先点亮圆点，别让点击看起来没反应
+                    u.expect_window(&e.id);
                 }
                 Action::Nudge => {
                     // 进程还在、窗口没了（缩到托盘）：点一下它的托盘项把窗口叫回来；
                     // 没有托盘项的应用保持原来的回弹，绝不再启动第二份。
                     let activated = crate::process::find_pid(&e).is_some_and(crate::tray::activate);
-                    if !activated {
+                    if activated {
+                        u.expect_window(&e.id);
+                    } else {
                         u.bounce(i);
                     }
                 }

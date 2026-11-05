@@ -107,6 +107,7 @@ pub(crate) fn build_ui(
         menu_open: std::cell::Cell::new(0),
         popovers: RefCell::new(Vec::new()),
         menu_src: RefCell::new(None),
+        pending: RefCell::new(std::collections::HashMap::new()),
     });
 
     let mut buttons: Vec<gtk::Button> = Vec::new();
