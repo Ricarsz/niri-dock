@@ -41,10 +41,6 @@ fn main() -> glib::ExitCode {
         .application_id(cli::APP_ID)
         .build();
 
-    app.connect_startup(|_| {
-        apply_css(&load_config());
-    });
-
     app.connect_activate(move |app| {
         log_info!(
             "main",
@@ -72,7 +68,7 @@ fn main() -> glib::ExitCode {
             });
         }
 
-        let mut cfg = load_config();
+        let cfg = load_config();
         log_info!(
             "config",
             "{} 个图标，位置 {}，主题 {}",
@@ -82,7 +78,6 @@ fn main() -> glib::ExitCode {
         );
         log_debug!("config", "配置目录 {}", config::config_dir().display());
         apply_css(&cfg);
-        cfg = load_config();
         let trigger: cli::Rebuild = std::rc::Rc::new(std::cell::RefCell::new(None));
         let initial_pos = cfg.position.to_ascii_lowercase();
         let (win, ui) = build_ui(
